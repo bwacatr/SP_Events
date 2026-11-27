@@ -12,20 +12,27 @@ const char* Pause_Event = "RaidPauseEvent";
 const char* Continue_Event = "RaidContinueEvent";
 const char* Stop_Event = "RaidStopEvent";
 
+const char* ServerReady_Event = "ServerReadyEvent";
+
 int main()
 {
+    setlocale(LC_ALL, "Russian");
+    HANDLE* hEvents = new HANDLE[5];
+
     try
     {
 
     
-    HANDLE* hEvents = new HANDLE[4];
+    
 
-    hEvents[0] = CreateEventA(NULL, TRUE, FALSE, Start_Event);
-    hEvents[1] = CreateEventA(NULL, TRUE, FALSE, Pause_Event);
-    hEvents[2] = CreateEventA(NULL, TRUE, FALSE, Continue_Event);
-    hEvents[3] = CreateEventA(NULL, TRUE, FALSE, Stop_Event);
+        hEvents[0] = CreateEventA(NULL, TRUE, FALSE, Start_Event);
+        hEvents[1] = CreateEventA(NULL, TRUE, FALSE, Pause_Event);
+        hEvents[2] = CreateEventA(NULL, TRUE, FALSE, Continue_Event);
+        hEvents[3] = CreateEventA(NULL, TRUE, FALSE, Stop_Event);
 
-    for (int i = 0; i < 4; i++)
+        hEvents[4] = CreateEventA(NULL, TRUE, FALSE, ServerReady_Event);
+
+    for (int i = 0; i < 5; i++)
     {
         if (hEvents[i] == NULL)
         {
@@ -41,6 +48,7 @@ int main()
             }
 
             delete[] hEvents;
+            hEvents = NULL;
             throw std::runtime_error("Ошибка создания события");
         }
 
@@ -60,10 +68,10 @@ int main()
     STARTUPINFOA si = { sizeof(si) };
     PROCESS_INFORMATION pi;
 
-    if (!CreateProcessA(NULL, cmdLine, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+    if (!CreateProcessA(NULL, cmdLine, NULL, NULL, FALSE, CREATE_NEW_CONSOLE, NULL, NULL, &si, &pi)) {
         std::cerr << "Не удалось запустить GameServer.exe" << std::endl;
 
-        for (int j = 0; j < 4; j++)
+        for (int j = 0; j < 5; j++)
         {
             if (hEvents[j] != NULL)
             {
@@ -73,16 +81,36 @@ int main()
         }
 
         delete[] hEvents;
-
-        return 1;
+        hEvents = NULL;
+        throw std::runtime_error("Ошибка создания процесса");
     }
 
-    std::cout << "Сервер запущен. Ожидание инициализации..." << std::endl;
-    Sleep(1000);
+    std::cout << "Сервер запущен." << std::endl;
+    if (WaitForSingleObject(hEvents[4], 3000) != WAIT_OBJECT_0) // ожидает события, обозначающее готовность серввера
+    {
+        for (int j = 0; j < 5; j++)
+        {
+            if (hEvents[j] != NULL)
+            {
+                CloseHandle(hEvents[j]);
+            }
+
+        }
+
+        delete[] hEvents;
+        hEvents = NULL;
+
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        
+
+        throw std::runtime_error("Сервер не готов");
+    } 
+
 
     std::string cmd;
     while (true) {
-        std::cout << "Команды: start, pause, resume, stop, exit\n> ";
+        std::cout << "Команды: start, pause, resume, stop\n ";
         std::cin >> cmd;
 
         if (cmd == "start") {
@@ -104,10 +132,6 @@ int main()
             std::cout << "Досрочное завершение.\n";
             break;
         }
-        else if (cmd == "exit") {
-            SetEvent(hEvents[3]);
-            break;
-        }
         else {
             std::cout << "Неизвестная команда.\n";
         }
@@ -118,12 +142,14 @@ int main()
     CloseHandle(pi.hProcess);
     CloseHandle(pi.hThread);
 
-    for (int i = 0; i < 4; i++)
+    for (int i = 0; i < 5; i++)
     {
         CloseHandle(hEvents[i]);
     }
 
     delete[] hEvents;
+
+    hEvents = NULL;
 
     return 0;
     }
